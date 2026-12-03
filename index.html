@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Epik Leaders Esprit HR</title>
+<meta name="theme-color" content="#0A1626">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230A1626'/%3E%3Cpath d='M14 24h36v7H14zM14 36h28v7H14z' fill='%23fff'/%3E%3Cpath d='M14 24h36v7H14z' fill='%23D62839'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
 :root{
@@ -33,6 +35,8 @@ h3{font-size:15px;font-weight:600}
 small,.muted{color:var(--muted)}
 .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 20px;border-left:5px solid var(--brand);padding-left:14px}
 .top p{margin:4px 0 0;color:var(--muted)}
+.topl{display:flex;align-items:center;gap:14px;min-width:0}
+.logo{height:56px;width:auto;max-width:96px;object-fit:contain;border-radius:10px}
 .topbtns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .notice{background:var(--warn-soft);color:var(--warn);border-radius:6px;padding:8px 12px;font-size:13px}
 .notice.bad{background:var(--bad-soft);color:var(--bad)}
@@ -128,7 +132,7 @@ var sb=null;
 if(window.supabase&&window.APP_CONFIG){sb=window.supabase.createClient(window.APP_CONFIG.SUPABASE_URL,window.APP_CONFIG.SUPABASE_KEY)}
 var S={members:[],events:[],regs:[]};
 var user=null, view='dashboard', selEvent=null, ciEvent=null, ciResult=null, ciQuery='', ticket=null, regMsg=null;
-var showNew=false, csvOpen=false, scanner=null, loading=false, loadErr=null, notice=null, lastScan={t:'',at:0}, loaded=false;
+var showNew=false, editing=null, csvOpen=false, scanner=null, loading=false, loadErr=null, notice=null, lastScan={t:'',at:0}, loaded=false;
 
 /* ---------- helpers ---------- */
 function $(id){return document.getElementById(id)}
@@ -271,11 +275,20 @@ function vEvents(){
     '<div><button class="btn" type="submit">Create event</button> <button class="btn ghost" type="button" data-a="newtoggle">Cancel</button></div></form>':'';
   return '<div class="head-row"><h2>Events</h2><button class="btn" data-a="newtoggle">'+(showNew?'Close form':'New event')+'</button></div>'+nf+'<div class="evgrid">'+cards+'</div>';
 }
+function editForm(e){
+  var types=['Workshop','Training','Social','Meeting'];
+  if(types.indexOf(e.type)<0)types.push(e.type);
+  return '<form class="card stack" data-form="edit"><h2>Edit event</h2><div class="form">'+
+    '<label>Title<input id="x-title" required value="'+esc(e.title)+'"></label><label>Date<input id="x-date" type="date" required value="'+esc(e.date)+'"></label><label>Time<input id="x-time" type="time" value="'+esc(e.time)+'"></label>'+
+    '<label>Place<input id="x-place" required value="'+esc(e.place)+'"></label><label>Type<select id="x-type">'+types.map(function(t){return '<option'+(t===e.type?' selected':'')+'>'+esc(t)+'</option>'}).join('')+'</select></label>'+
+    '<label>Capacity<input id="x-cap" type="number" min="1" value="'+e.capacity+'"></label><label>Organizer<select id="x-org">'+memberOptions(e.organizer)+'</select></label></div>'+
+    '<div><button class="btn" type="submit">Save changes</button> <button class="btn ghost" type="button" data-a="canceledit">Cancel</button></div></form>';
+}
 function vDetail(e){
   var s=evStats(e), up=!isPast(e);
   var link=new URL('register.html?e='+e.id,location.href).href;
   var rs=regsOf(e.id).slice().sort(function(a,b){return mById(a.memberId).name.localeCompare(mById(b.memberId).name)});
-  var rows=rs.map(function(r){var m=mById(r.memberId),st=statusOf(r,e);return '<tr><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td class="mono">'+esc(r.code)+'</td><td>'+pill(st[0],st[1])+'</td><td>'+(r.at?fmtTime(r.at):'–')+'</td></tr>'}).join('')||'<tr><td colspan="5" class="muted">No registrations yet.</td></tr>';
+  var rows=rs.map(function(r){var m=mById(r.memberId),st=statusOf(r,e);return '<tr><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td class="mono">'+esc(r.code)+'</td><td>'+pill(st[0],st[1])+'</td><td>'+(r.at?fmtTime(r.at):'–')+'</td><td><button class="btn ghost small" data-a="delreg" data-id="'+r.id+'">Remove</button></td></tr>'}).join('')||'<tr><td colspan="6" class="muted">No registrations yet.</td></tr>';
   var tasks=e.tasks.map(function(t,i){return '<label><input type="checkbox" data-a="task" data-id="'+e.id+'" data-i="'+i+'"'+(t.d?' checked':'')+'> <span>'+esc(t.t)+(t.o?' <small>· '+esc(first(mById(t.o).name))+'</small>':'')+'</span></label>'}).join('');
   var tk='';
   if(ticket&&ticket.eventId===e.id){
@@ -284,7 +297,8 @@ function vDetail(e){
   }
   var msg=regMsg?'<div class="err" role="alert">'+esc(regMsg)+'</div>':'';
   return '<div class="head-row"><button class="btn ghost small" data-a="back">← All events</button><button class="btn small" data-a="gocheckin" data-id="'+e.id+'">Open check-in</button></div>'+
-    '<div class="card stack"><div class="head-row"><h2>'+esc(e.title)+'</h2>'+(up?pill('accent','Upcoming'):pill('muted','Held'))+'</div>'+
+    (editing===e.id?editForm(e):'')+
+    '<div class="card stack"><div class="head-row"><h2>'+esc(e.title)+'</h2><div class="topbtns">'+(up?pill('accent','Upcoming'):pill('muted','Held'))+'<button class="btn ghost small" data-a="editev">Edit</button><button class="btn ghost small" data-a="delev" data-id="'+e.id+'">Delete</button></div></div>'+
     '<div class="facts"><span>'+fmtDate(e.date)+' · '+esc(e.time)+'</span><span>'+esc(e.place)+'</span><span>'+esc(e.type)+'</span><span>Organizer: '+esc(e.organizer?mById(e.organizer).name:'none')+'</span></div>'+
     '<div class="meter"><i style="width:'+Math.min(100,s.reg/e.capacity*100)+'%"></i></div><small>'+s.reg+' of '+e.capacity+' places registered · '+s.pres+' present'+(s.reg&&!up?' ('+pct(s.rate)+')':'')+'</small>'+
     '<div class="stack"><b>Public registration link</b><div class="linkrow"><input id="plink" readonly value="'+esc(link)+'" aria-label="Public registration link"><button class="btn small" data-a="copylink">Copy link</button></div><small id="linkmsg">Share this link on Instagram or WhatsApp. Attendees register themselves and get a QR ticket.</small></div></div>'+
@@ -292,7 +306,7 @@ function vDetail(e){
     '<form class="stack" data-form="reg"><div class="form"><label>Full name<input id="r-name" autocomplete="off"></label><label>Email<input id="r-email" type="email" autocomplete="off"></label></div>'+
     '<div><button class="btn" type="submit">Register and show ticket</button></div>'+msg+'</form>'+tk+'</div>'+
     '<div class="card stack tasks"><h3>Task checklist</h3><div>'+(tasks||'<span class="muted">No tasks.</span>')+'</div></div></div>'+
-    '<div class="card stack"><h3>Registrations</h3><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Ticket</th><th>Status</th><th>Checked in</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+    '<div class="card stack"><h3>Registrations</h3><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Ticket</th><th>Status</th><th>Checked in</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
 }
 
 function ciList(){
@@ -340,16 +354,16 @@ function paintCi(){
 function vMembers(){
   var rows=S.members.map(function(m){return {m:m,s:mstats(m)}}).sort(function(a,b){return b.s.pts-a.s.pts||a.m.name.localeCompare(b.m.name)}).map(function(x){
     var st=x.s.recent>0?pill('good','Active'):x.s.quiet?pill('warn','Quiet'):pill('muted',x.s.reg?'No attendance':'No events yet');
-    return '<tr><td>'+esc(x.m.name)+'</td><td>'+esc(x.m.email)+'</td><td class="num">'+x.s.att+' / '+x.s.reg+'</td><td class="num">'+(x.s.reg?pct(x.s.rate):'–')+'</td><td class="num">'+x.s.pts+'</td><td>'+(x.s.last?fmtDate(x.s.last):'–')+'</td><td>'+st+'</td></tr>';
-  }).join('')||'<tr><td colspan="7" class="muted">No members yet. They are added when they register, or you can add them below.</td></tr>';
+    return '<tr><td>'+esc(x.m.name)+'</td><td>'+esc(x.m.email)+'</td><td class="num">'+x.s.att+' / '+x.s.reg+'</td><td class="num">'+(x.s.reg?pct(x.s.rate):'–')+'</td><td class="num">'+x.s.pts+'</td><td>'+(x.s.last?fmtDate(x.s.last):'–')+'</td><td>'+st+'</td><td><button class="btn ghost small" data-a="delmem" data-id="'+x.m.id+'">Remove</button></td></tr>';
+  }).join('')||'<tr><td colspan="8" class="muted">No members yet. They are added when they register, or you can add them below.</td></tr>';
   return '<div class="head-row"><h2>Members</h2><small>Members are added automatically when they register for an event.</small></div>'+
     '<form class="card stack" data-form="member"><h3>Add a member</h3><div class="form"><label>Full name<input id="m-name" autocomplete="off"></label><label>Email<input id="m-email" type="email" autocomplete="off"></label><div><button class="btn" type="submit">Add member</button></div></div><div class="err" id="m-msg" role="alert"></div></form>'+
-    '<div class="card"><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th class="num">Attended</th><th class="num">Rate</th><th class="num">Points</th><th>Last attended</th><th>Status</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+    '<div class="card"><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th class="num">Attended</th><th class="num">Rate</th><th class="num">Points</th><th>Last attended</th><th>Status</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
 }
 
 function render(){
   if(scanner)stopScan();
-  var head='<div class="top"><div><h1>Epik Leaders Esprit</h1><p>HR events: plan events, issue QR tickets, check people in and follow engagement.</p></div>'+
+  var head='<div class="top"><div class="topl"><img class="logo" src="logo.png" alt="" onerror="this.remove()"><div><h1>Epik Leaders Esprit</h1><p>HR events: plan events, issue QR tickets, check people in and follow engagement.</p></div></div>'+
     (user?'<div class="topbtns"><small>'+esc(user.email||'')+'</small><button class="btn ghost small" data-a="refresh">Refresh</button><button class="btn ghost small" data-a="logout">Sign out</button></div>':'')+'</div>';
   if(!sb){app.innerHTML=head+'<div class="notice bad">The page could not load its database library. Check your internet connection and reload.</div>';return}
   if(!user){app.innerHTML=head+vLogin();return}
@@ -445,6 +459,29 @@ app.addEventListener('click',async function(ev){
     var ok2=function(){lm.textContent='Link copied.'}, no2=function(){lm.textContent='Press Ctrl+C to copy the selected link.'};
     try{navigator.clipboard.writeText(inp.value).then(ok2,no2)}catch(x){no2()}
   }
+  else if(a==='editev'){editing=selEvent;render()}
+  else if(a==='canceledit'){editing=null;render()}
+  else if(a==='delev'){
+    var de=eById(el.dataset.id);
+    if(!de||!confirm('Delete "'+de.title+'" with all its registrations and tasks? This cannot be undone.'))return;
+    var d1=await sb.from('events').delete().eq('id',de.id);
+    if(d1.error){notice='Could not delete the event: '+d1.error.message;render();return}
+    selEvent=null;editing=null;if(ciEvent===de.id)ciEvent=null;
+    await loadAll();
+  }
+  else if(a==='delreg'){
+    if(!confirm('Remove this registration? The ticket code will stop working.'))return;
+    var d2=await sb.from('registrations').delete().eq('id',el.dataset.id);
+    if(d2.error){notice='Could not remove the registration: '+d2.error.message;render();return}
+    notice=null;await refreshLive();render();
+  }
+  else if(a==='delmem'){
+    var dm=mById(el.dataset.id);
+    if(!confirm('Remove '+dm.name+' and all their registrations? This cannot be undone.'))return;
+    var d3=await sb.from('members').delete().eq('id',dm.id);
+    if(d3.error){notice='Could not remove the member: '+d3.error.message;render();return}
+    notice=null;await loadAll();
+  }
   else if(a==='refresh'){notice=null;loadAll()}
   else if(a==='logout'){await stopScan();await sb.auth.signOut();user=null;S={members:[],events:[],regs:[]};loaded=false;render()}
 });
@@ -497,6 +534,14 @@ app.addEventListener('submit',async function(ev){
     var ins=await sb.from('members').insert({name:nm,email:em});
     if(ins.error){mm.textContent=ins.error.code==='23505'?'A member with this email already exists.':ins.error.message;return}
     await refreshLive();render();
+  }
+  else if(f==='edit'){
+    var xt=v('x-title').trim(), xp=v('x-place').trim(), xd=v('x-date');
+    if(!xt||!xp||!xd)return;
+    var up=await sb.from('events').update({title:xt,type:v('x-type'),event_date:xd,event_time:v('x-time')||'18:00',place:xp,capacity:Math.max(1,parseInt(v('x-cap'),10)||40),organizer_id:v('x-org')||null}).eq('id',editing);
+    if(up.error){notice='Could not save the changes: '+up.error.message;render();return}
+    editing=null;notice=null;
+    await loadAll();
   }
   else if(f==='new'){
     var title=v('n-title').trim(), place=v('n-place').trim(), date=v('n-date');
